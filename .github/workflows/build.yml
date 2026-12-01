@@ -1,4 +1,5 @@
 name: Build
+
 on:
   push:
     branches:
@@ -8,17 +9,26 @@ on:
 env:
   JE2BE_DOCKER_CACHE_PATH: je2be_build_wasm.docker
 
+# Hindari deploy Pages yang bentrok
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
 jobs:
   docker:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
+
       - name: Cache docker image
         uses: actions/cache@v4
         id: cache-docker-image
         with:
           path: ${{ env.JE2BE_DOCKER_CACHE_PATH }}
-          key: ${{ hashFiles('Dockerfile') }}
+          key: docker-${{ hashFiles('Dockerfile') }}
+
       - name: Build docker image
         if: steps.cache-docker-image.outputs.cache-hit != 'true'
         run: |
@@ -39,33 +49,45 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
+
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: yarn
-      - name: Cache docker image
+
+      - name: Restore docker image cache
         uses: actions/cache@v4
         id: cache-docker-image
         with:
           path: ${{ env.JE2BE_DOCKER_CACHE_PATH }}
-          key: ${{ hashFiles('Dockerfile') }}
-      - name: Restore docker image
+          key: docker-${{ hashFiles('Dockerfile') }}
+          fail-on-cache-miss: true
+
+      - name: Load docker image
         run: docker load -i ${JE2BE_DOCKER_CACHE_PATH}
-      - uses: actions/configure-pages@v5
+
+      # Butuh Pages aktif: Settings > Pages > Source: GitHub Actions
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
       - name: Build WASM & Web
         env:
           JE2BE_VERSION: ${{ github.ref_name }}
         run: |
           yarn install
           make all
+
       - name: Downloadable WASM & JS Zip
         uses: actions/upload-artifact@v4
         with:
           name: je2be-wasm-build
           path: ./public
-      - uses: actions/upload-pages-artifact@v3
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
         with:
-          path: './public'
+          path: ./public
+
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
